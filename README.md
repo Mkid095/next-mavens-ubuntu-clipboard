@@ -1,0 +1,334 @@
+# Mavens Clipboard
+
+A persistent, Windows-style clipboard manager for **Ubuntu / GNOME on Wayland**.
+It runs in the background, records everything you copy (text *and* images), and
+lets you re-paste any item on demand — including images and screenshots — with
+a clean, keyboard-driven flyout panel.
+
+Unlike the stock GNOME clipboard, Mavens Clipboard:
+
+- keeps a **persistent history** (SQLite) that survives reboots,
+- deduplicates re-copies (the same value bubbles to the top, never duplicated),
+- stores **images and full-screen screenshots** inline,
+- **pins** important items so they are never evicted,
+- **auto-pastes** the item you pick straight into the focused app (text is typed
+  character-by-character exactly like Windows `Ctrl+V`; images are injected via
+  `Ctrl+V`).
+
+The panel is summoned with **<kbd>Super</kbd>+<kbd>V</kbd>** and shows four tabs
+— *History*, *Emoji*, *Kaomoji*, *Symbols* — with search, pinning, and a live
+item count.
+
+## Screenshots
+
+The panel ships in two palettes — switch between them in ⚙ Preferences →
+**Panel theme**:
+
+<table>
+<tr>
+<td align="center"><strong>Light</strong></td>
+<td align="center"><strong>Dark</strong></td>
+</tr>
+<tr>
+<td><img src="light.png" width="420" alt="Mavens Clipboard panel, light theme"></td>
+<td><img src="dark.png" width="420" alt="Mavens Clipboard panel, dark theme"></td>
+</tr>
+</table>
+
+---
+
+## How it works
+
+The trickiest part of this project is that **a background client on a Wayland
+desktop cannot read the live clipboard** — the Wayland compositor only delivers
+clipboard *offers* to the client that currently has focus. The app sidesteps
+that with three cooperating pieces:
+
+1. **Background capture** — the daemon's GTK stack runs on the **X11/XWayland
+   backend** and polls the X11 `CLIPBOARD` selection in-process every ~1.5 s.
+   Every app's `Ctrl+C` lands there, no focus required, no spawned processes.
+   (`src/mavens_clipboard/capture.py`)
+
+2. **Wayland write-back** — a small persistent C helper,
+   **`mavens-clipwatch`** (`c/mavens-clipwatch.c`), holds a single long-lived
+   Wayland connection so re-pasting publishes to *both* the X11 and Wayland
+   clipboards. It is respawned automatically if it dies.
+   (`src/mavens_clipboard/clipwatch.py`)
+
+3. **Screenshot capture** — whole-screen shots are grabbed through the
+   `xdg-desktop-portal` *Screenshot* portal (the compositor does the pixel
+   work), so the app never needs its own graphics stack. (`screenshot.py`)
+
+History is stored in a **SQLite** database with Windows semantics:
+dedup-by-content-hash, a cap on unpinned items, a per-item byte cap, and pinned
+entries that are never evicted. (`history.py`)
+
+Re-pasting uses **`ydotool`**: text is typed into the focused window
+character-by-character (which replaces a selection or inserts at the caret,
+just like Windows), and images are delivered with `Ctrl+V`.
+
+---
+
+## Repository layout
+
+```
+.
+├── pyproject.toml          # Python package + the `mavens-clipboard` entry point
+├── src/mavens_clipboard/   # the Python package (daemon + panel + store)
+│   ├── app.py              # daemon, D-Bus single-instance, CLI commands
+│   ├── panel.py            # GTK 3 flyout panel + preferences dialog
+│   ├── history.py          # SQLite store (dedup, pin, caps)
+│   ├── capture.py          # background X11 clipboard poller
+│   ├── clipwatch.py        # client for the persistent Wayland helper
+│   ├── paste.py            # ydotool-based paste injection
+│   ├── screenshot.py       # Screenshot-portal capture
+│   ├── settings.py         # JSON settings store
+│   └── catalog.py          # emoji / kaomoji / symbol snippets
+├── c/
+│   ├── mavens-clipwatch.c  # the persistent Wayland clipboard helper
+│   ├── mavens-xclip.c      # (auxiliary) X11 selection tool
+│   └── xdclip_diag.c       # (auxiliary) diagnostics
+├── data/mavens-clipboard.service   # systemd user unit
+└── scripts/install.sh       # one-shot installer (build + install + service + keybind)
+```
+
+> The C helper and its `c/bin/` builds, `__pycache__/` and `*.egg-info/` are
+> build artifacts and are git-ignored. `scripts/install.sh` rebuilds the helper
+> from source each time.
+
+---
+
+## Requirements
+
+| Dependency | Why |
+|---|---|
+| **Ubuntu 22.04+ / GNOME on Wayland** | target desktop |
+| **Python 3.10+** | the package (tested on 3.14) |
+| **PyGObject / `gi` (GTK 3)** | the panel and clipboard stack (`gir1.2-gtk-3.0`) |
+| **`gcc` + Wayland dev headers** | to build the `clipwatch` helper (`libwayland-client-dev`) |
+| **`wayland-client` (pkg-config)** | build flag for the helper |
+| **`ydotool`** | paste injection (auto-paste needs the `ydotool` daemon running) |
+| **`systemd` (user sessions)** | the background daemon runs as a user service |
+
+Most are preinstalled or trivial on a stock Ubuntu GNOME install:
+
+```bash
+sudo apt install \
+    python3 python3-venv python3-gi gir1.2-gtk-3.0 \
+    gcc pkg-config libwayland-client-dev ydotool
+```
+
+For **auto-paste** to reach apps running as a different user / with elevated
+privileges, the `ydotool` daemon must be running (it uses the root-owned
+`/run/ydotool_socket`). The install script points the daemon at that socket;
+start the service with `sudo ydotoold` if auto-paste doesn't reach the target
+window.
+
+---
+
+## Installation
+
+Clone the repository, then run the installer. It does everything in one shot:
+
+```bash
+git clone https://github.com/Mkid095/next-mavens-ubuntu-clipboard.git
+cd next-mavens-ubuntu-clipboard
+bash scripts/install.sh
+```
+
+What `install.sh` does:
+
+1. **Builds the C helper** — compiles `c/mavens-clipwatch.c` into
+   `~/.local/share/mavens-clipboard/clipwatch` (and kills any stray instance).
+2. **Installs the Python package** into a dedicated venv at
+   `~/.local/share/mavens-clipboard/venv` and drops a wrapper at
+   `~/.local/bin/mavens-clipboard` (the wrapper exports the `ydotool` socket
+   path).
+3. **Installs the systemd user service** `mavens-clipboard.service` and starts it.
+4. **Grants Screenshot-portal permission** so non-interactive screen captures
+   are allowed.
+5. **Binds <kbd>Super</kbd>+<kbd>V</kbd>** to the panel (freeing it from the
+   notification list if it was in use).
+
+If a GUI session is available the service starts immediately; otherwise it
+starts automatically at your next login.
+
+You can verify the daemon is running:
+
+```bash
+systemctl --user status mavens-clipboard.service
+```
+
+---
+
+## Usage
+
+Press **<kbd>Super</kbd>+<kbd>V</kbd>** (or run `mavens-clipboard toggle`) to
+show / hide the panel.
+
+### In the panel
+
+| Action | How |
+|---|---|
+| Open / close the panel | <kbd>Super</kbd>+<kbd>V</kbd>, the ✕ button, or <kbd>Esc</kbd> |
+| Pick an item (paste it) | click the card, or select it and press <kbd>Enter</kbd> |
+| Filter the active tab | click the search field (<kbd>Ctrl</kbd>+<kbd>F</kbd>) |
+| Switch tabs | click a tab, or <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>PgDn</kbd> · <kbd>PgUp</kbd> |
+| Jump to a tab | <kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>4</kbd> |
+| Pin / unpin the selected item | the pin button, or <kbd>Ctrl</kbd>+<kbd>P</kbd> |
+| Delete the selected item | the trash button, or <kbd>Delete</kbd> |
+| Clear history (keeps pinned) | **Clear** in the header (History tab only) |
+| Capture a screenshot into history | the camera button in the header |
+| Change settings | the ⚙ gear → Preferences |
+
+### The four tabs
+
+- **History** — your recorded clips, newest first (pinned float to the top).
+  Each card shows a text preview or image thumbnail, a `Text`/`Image` badge,
+  and a relative timestamp.
+- **Emoji / Kaomoji / Symbols** — curated snippets; click one to insert/copy it
+  straight into the focused app.
+
+### Preferences
+
+The ⚙ gear opens the settings dialog, where you can tune:
+
+- **History size** — max number of unpinned items kept.
+- **Capture images & screenshots** — whether image clips and screenshots are
+  recorded.
+- **Paste automatically on select** — whether picking an item types/injects it
+  (Windows-style) or just copies it to the clipboard.
+- **Panel theme** — Light or Dark (the panel ships both palettes).
+
+---
+
+## Command-line interface
+
+The `mavens-clipboard` binary (on `PATH` via `~/.local/bin`) is both the daemon
+and a CLI. With no arguments it starts the daemon in the foreground; later
+invocations poke the running single-instance daemon over D-Bus.
+
+| Command | Effect |
+|---|---|
+| `mavens-clipboard` | run the daemon in the foreground |
+| `mavens-clipboard toggle` | show / hide the panel (what <kbd>Super</kbd>+<kbd>V</kbd> does) |
+| `mavens-clipboard list` | print the current history to stdout |
+| `mavens-clipboard clear` | remove all unpinned items |
+| `mavens-clipboard paste <id-prefix>` | copy + paste the matching item |
+| `mavens-clipboard config` | print all settings |
+| `mavens-clipboard config <key> <value>` | set a single setting |
+| `mavens-clipboard import <winclip.db>` | one-time import of a WinClip history DB |
+| `mavens-clipboard quit` | stop the running daemon |
+
+### Settings keys
+
+```
+max_items        int   # unpinned history cap        (default 50)
+max_item_bytes   int   # per-item size cap           (default 4 MiB)
+capture_images   bool  # record images/screenshots   (default True)
+auto_paste       bool  # type/inject on select       (default True)
+panel_width      int   # panel default width         (default 700)
+panel_height     int   # panel default height        (default 580)
+theme            str   # "light" | "dark"            (default "dark")
+```
+
+Example — switch to the light theme and grow the history:
+
+```bash
+mavens-clipboard config theme light
+mavens-clipboard config max_items 100
+systemctl --user restart mavens-clipboard.service   # apply
+```
+
+---
+
+## Service management
+
+The background daemon is a **systemd user** service.
+
+```bash
+systemctl --user status  mavens-clipboard.service   # is it running?
+systemctl --user restart mavens-clipboard.service    # apply code / settings changes
+systemctl --user enable  mavens-clipboard.service    # start at login
+systemctl --user disable mavens-clipboard.service    # don't start at login
+journalctl --user -u mavens-clipboard.service -f     # live logs
+```
+
+The unit runs inside the **graphical login session** (not the background slice)
+on purpose: the Screenshot portal rejects non-interactive calls from daemons
+that are not in a graphical session. The service file is installed to
+`~/.config/systemd/user/mavens-clipboard.service`.
+
+---
+
+## Data locations
+
+| What | Where |
+|---|---|
+| History (SQLite) | `~/.local/share/mavens-clipboard/history.db` |
+| Settings (JSON) | `~/.config/mavens-clipboard/settings.json` |
+| Python venv | `~/.local/share/mavens-clipboard/venv` |
+| `clipwatch` helper binary | `~/.local/share/mavens-clipboard/clipwatch` |
+| CLI wrapper | `~/.local/bin/mavens-clipboard` |
+| systemd unit | `~/.config/systemd/user/mavens-clipboard.service` |
+
+---
+
+## Development
+
+The package is a plain source tree — no external Python dependencies beyond
+PyGObject. To run the code without the installer:
+
+```bash
+cd <repo>
+python3 -m venv --system-site-packages .venv      # GTK comes from the system site
+.venv/bin/pip install -e .
+# build the Wayland helper if you need it:
+gcc -O2 -Wall -o /tmp/mavens-clipwatch c/mavens-clipwatch.c $(pkg-config --cflags --libs wayland-client)
+.venv/bin/mavens-clipboard                       # run the daemon in the foreground
+```
+
+To run an individual module for a quick smoke test (no GUI session needed for
+the pure-Python parts):
+
+```bash
+python3 -c "import sys; sys.path.insert(0, 'src')"
+python3 - <<'PY'
+import sys; sys.path.insert(0, 'src')
+from mavens_clipboard.history import HistoryStore
+from datetime import datetime, timezone
+db = HistoryStore('/tmp/test-history.db')
+db.add_text('hello clipboard', max_items=50, max_item_bytes=4_000_000)
+print(db.list()[0].preview)
+PY
+```
+
+Rebuild the installed helper after editing the C source by re-running
+`scripts/install.sh` (or the `gcc` line above), then restart the service.
+
+---
+
+## Troubleshooting
+
+- **Panel doesn't appear on <kbd>Super</kbd>+<kbd>V</kbd>** — confirm the
+  daemon is up (`systemctl --user status mavens-clipboard.service`) and that the
+  keybinding was installed (`gsettings get \
+  org.gnome.settings-daemon.plugins.media-keys custom-keybindings`).
+- **"background capture disabled (no X11 display)"** in the logs — the daemon
+  could not open an X11/XWayland display. Make sure you logged into a GNOME
+  session (not SSH-only).
+- **Auto-paste doesn't reach the target app** — ensure the `ydotool` daemon is
+  running (`sudo ydotoold`) and the service's `YDOTOOL_SOCKET` env matches
+  `/run/ydotool_socket`. Text that the active keyboard layout can't type falls
+  back to `Ctrl+V` automatically.
+- **Screenshots fail / prompt for permission** — re-grant portal permission
+  (the installer does this; also done at each daemon start).
+- **Helper keeps respawning** (`clipwatch helper died; respawning`) — check
+  `journalctl --user -u mavens-clipboard.service`; usually a Wayland-socket
+  hiccup and it self-recovers.
+
+---
+
+## License
+
+Licensed for personal use. See the repository for terms.

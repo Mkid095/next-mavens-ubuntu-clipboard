@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# C build artifacts & test outputs (rebuilt by scripts/install.sh or the gcc line
+# in the README — never commit compiled binaries)
+c/bin/
+c/b64_test
+c/b64_vectorcheck
+
+# Tooling / editor cruft
+.pytest_cache/
+.mypy_cache/
+*.swp
+.idea/
+.vscode/

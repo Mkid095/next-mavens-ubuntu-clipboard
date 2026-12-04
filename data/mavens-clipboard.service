@@ -1,0 +1,28 @@
+# systemd user service for Mavens Clipboard.
+# Installed to ~/.config/systemd/user/mavens-clipboard.service
+#
+#   systemctl --user enable --now mavens-clipboard.service
+#
+# The unit deliberately does NOT pin Slice=background.slice: the daemon
+# must live in the graphical login session (session-<id>.scope) so the
+# xdg-desktop-portal Screenshot portal accepts non-interactive calls
+# from it ("Invalid session" is raised when it does not).
+#
+[Unit]
+Description=Mavens Clipboard (persistent clipboard history + Super+V panel)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=exec
+# The wrapper exports YDOTOOL_SOCKET so auto-paste reaches the root
+# ydotoold daemon; the daemon runs from the dedicated venv.
+ExecStart=/home/kennedy/.local/bin/mavens-clipboard
+Restart=on-failure
+RestartSec=2
+Environment=PYTHONPATH=/home/kennedy/.local/share/mavens-clipboard/venv/lib/python3.14/site-packages
+Environment=GDK_BACKEND=x11
+Environment=YDOTOOL_SOCKET=/run/ydotool_socket
+
+[Install]
+WantedBy=graphical-session.target
