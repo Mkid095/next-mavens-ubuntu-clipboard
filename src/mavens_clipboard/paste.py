@@ -216,5 +216,34 @@ class ClipboardWriter:
             ok = False
         return self._injector.inject_ctrl_v() and ok
 
+    def publish_image(self, png: bytes) -> bool:
+        """Put the image on the X11 CLIPBOARD (in-process, persistent owner).
+
+        No key injection here — the caller decides *when* to hit Ctrl+V,
+        which matters: the selection must settle before the target app
+        fetches it.
+        """
+        import gi
+        from gi.repository import GdkPixbuf
+
+        loader = GdkPixbuf.PixbufLoader()
+        try:
+            loader.write(png)
+            loader.close()
+        except Exception:  # noqa: BLE001
+            log.warning("corrupt png blob, write-back skipped")
+            return False
+        pb = loader.get_pixbuf()
+        if pb is None:
+            return False
+        clip = self._ensure()
+        self._last_pixbuf = pb  # keep alive: set_pixbuf is demand-based
+        try:
+            clip.set_pixbuf(pb)
+            return True
+        except Exception:  # noqa: BLE001
+            log.warning("set_pixbuf failed", exc_info=True)
+            return False
+
     def paste_now(self) -> bool:
         return self._injector.inject_ctrl_v()

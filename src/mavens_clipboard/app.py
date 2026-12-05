@@ -118,11 +118,17 @@ def _run_daemon(verbose: bool = False, show_panel: bool = False) -> int:
             except Exception:  # noqa: BLE001
                 pass
         else:
-            ok = writer.write_image(item.image_png or b"")
+            # Image paste in two stages: publish the PNG on the X11
+            # CLIPBOARD (in-process, persistent owner) AND on the Wayland
+            # clipboard, then inject Ctrl+V a few ms later so the target
+            # app's fetch lands on our freshly owned selection instead of
+            # the previous owner.
+            ok = writer.publish_image(item.image_png or b"")
             try:
                 cw.write_image(item.image_png or b"")
             except Exception:  # noqa: BLE001
                 pass
+            GLib.timeout_add(150, lambda: writer.paste_now() or False)
         history.touch(clip_id)
         if not ok:
             log.warning("write-back failed for %s", clip_id[:8])

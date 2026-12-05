@@ -35,7 +35,11 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 log = logging.getLogger(__name__)
 
 POLL_INTERVAL_S = 1.5
-READ_TIMEOUT_S = 3.0
+# poll_once() runs nested main-loop iterations, i.e. it blocks the GTK main
+# thread. Keep this short: a slow selection owner must not stall D-Bus
+# actions (Super+V) or panel refreshes for seconds. A normal X property
+# transfer settles in well under 100 ms.
+READ_TIMEOUT_S = 0.5
 MAX_TEXT_CHARS = 1_000_000
 
 

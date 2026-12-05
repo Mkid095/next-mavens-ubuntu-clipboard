@@ -1020,7 +1020,6 @@ class PanelWindow(Gtk.ApplicationWindow):
     # -- behaviour ---------------------------------------------------------
 
     def present_panel(self) -> None:
-        self._on_capture_now()
         # new copies may have arrived while the panel was closed
         self._refresh_history()
         self._search.set_text("")
@@ -1030,8 +1029,14 @@ class PanelWindow(Gtk.ApplicationWindow):
         self._apply_theme_class()
         self._opened_at = GLib.get_monotonic_time()
         self._start_pointer_watch()
+        # Show the panel FIRST so Super+V feels instant; the clipboard
+        # read is deferred (it can block the main thread waiting on a
+        # slow selection owner). Reuses the map-handler's capture guard.
         self.present()
         self._search.grab_focus()
+        if not self._pending_capture:
+            self._pending_capture = True
+            GLib.idle_add(self._do_capture_on_open)
 
     def toggle(self) -> None:
         if self.is_visible():
