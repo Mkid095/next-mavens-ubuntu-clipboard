@@ -194,6 +194,22 @@ class ClipboardWriter:
             self._clip = self._Gtk.Clipboard.get(self._Gdk.SELECTION_CLIPBOARD)
         return self._clip
 
+    def _publish_pixbuf(self, clip, pb) -> bool:
+        """Put a pixbuf on the X11 CLIPBOARD.
+
+        GTK's clipboard is demand-based on the X11 backend (writeback): we
+        hand it the image and it *answers* later selection requests — so
+        both the pixbuf and our OffscreenWindow (which must stay mapped)
+        have to stay alive.
+        """
+        try:
+            self._last_pixbuf = pb  # keep alive: writeback is demand-based
+            clip.set_image(pb)
+            return True
+        except Exception:  # noqa: BLE001
+            log.warning("publish image to CLIPBOARD failed", exc_info=True)
+            return False
+
     def write_text(self, text: str) -> bool:
         """Windows-style text paste: type the characters into the focused
         app (replacing any selection / inserting at the caret) and keep
@@ -210,30 +226,6 @@ class ClipboardWriter:
         self._injector.paste_text(text)
         return ok
 
-    def write_image(self, png: bytes) -> bool:
-        import gi
-        from gi.repository import GdkPixbuf
-
-        loader = GdkPixbuf.PixbufLoader()
-        try:
-            loader.write(png)
-            loader.close()
-        except Exception:  # noqa: BLE001
-            log.warning("corrupt png blob, write-back skipped")
-            return self._injector.inject_ctrl_v()
-        pb = loader.get_pixbuf()
-        if pb is None:
-            return self._injector.inject_ctrl_v()
-        clip = self._ensure()
-        self._last_pixbuf = pb  # keep alive: set_pixbuf is demand-based
-        try:
-            clip.set_pixbuf(pb)
-            ok = True
-        except Exception:  # noqa: BLE001
-            log.warning("set_pixbuf failed", exc_info=True)
-            ok = False
-        return self._injector.inject_ctrl_v() and ok
-
     def publish_image(self, png: bytes) -> bool:
         """Put the image on the X11 CLIPBOARD (in-process, persistent owner).
 
@@ -249,19 +241,12 @@ class ClipboardWriter:
             loader.write(png)
             loader.close()
         except Exception:  # noqa: BLE001
-            log.warning("corrupt png blob, write-back skipped")
+            log.warning("corrupt png blob, image write skipped")
             return False
         pb = loader.get_pixbuf()
         if pb is None:
             return False
-        clip = self._ensure()
-        self._last_pixbuf = pb  # keep alive: set_pixbuf is demand-based
-        try:
-            clip.set_pixbuf(pb)
-            return True
-        except Exception:  # noqa: BLE001
-            log.warning("set_pixbuf failed", exc_info=True)
-            return False
+        return self._publish_pixbuf(self._ensure(), pb)
 
     def paste_now(self) -> bool:
         return self._injector.inject_ctrl_v()

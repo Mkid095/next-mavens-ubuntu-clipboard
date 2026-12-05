@@ -292,9 +292,11 @@ def _cmd_paste(prefix: str) -> int:
             s = SettingsStore().load()
             injector = PasteInjector(s.auto_paste)
             writer = ClipboardWriter(injector)
-            ok = (writer.write_text(item.text or "")
-                  if item.kind.value == "text"
-                  else writer.write_image(item.image_png or b""))
+            if item.kind.value == "text":
+                ok = writer.write_text(item.text or "")
+            else:
+                ok = writer.publish_image(item.image_png or b"")
+                injector.inject_ctrl_v()
             print(f"activated {item.id[:8]} pasted={ok}")
             return 0
     print(f"no item matching {prefix!r}", file=sys.stderr)
