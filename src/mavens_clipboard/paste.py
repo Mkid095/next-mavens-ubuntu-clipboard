@@ -84,10 +84,20 @@ class PasteInjector:
     def inject_ctrl_v(self) -> bool:
         if not self._ydotool_ok or not self.auto_paste:
             return False
-        return self._run("key", f"{self.KEY_CTRL}:1",
-                         f"{self.KEY_V}:1",
-                         f"{self.KEY_V}:0",
-                         f"{self.KEY_CTRL}:0")
+        ok = self._run("key", f"{self.KEY_CTRL}:1",
+                       f"{self.KEY_V}:1",
+                       f"{self.KEY_V}:0",
+                       f"{self.KEY_CTRL}:0")
+        # ydotool only tracks a key's "pressed" state *within* one
+        # invocation. If this command is interrupted (e.g. a subprocess
+        # timeout that kills it between the Ctrl-down and the Ctrl-up),
+        # the uinput device is left with the Ctrl modifier physically held
+        # — and then *every* later keystroke arrives Ctrl-modified. That
+        # looks exactly like a key "auto-pressing itself", and it only
+        # clears on a reboot. A safety Ctrl-release after every injection
+        # makes that impossible.
+        self._run("key", f"{self.KEY_CTRL}:0")
+        return ok
 
     @staticmethod
     def _typeable(text: str) -> bool:
@@ -135,8 +145,16 @@ class PasteInjector:
                      f"-H", str(_TYPE_HOLD_MS),
                      f"-f", path],
                     env=env, timeout=30, check=True, capture_output=True)
-            except (OSError, subprocess.CalledProcessError,
-                    subprocess.TimeoutExpired) as exc:
+            except subprocess.TimeoutExpired:
+                # A kill mid-typing can leave the uinput device with the
+                # last-typed key physically HELD — the kernel then reports
+                # a stuck key and every later keystroke behaves wrong.
+                # Key-up events for keys that are *not* held are no-ops,
+                # so flushing a full set of releases is safe and
+                # guarantees nothing stays down.
+                self._run("key", *[f"{k}:0" for k in range(0, 128)])
+                log.warning("ydotool type timed out — flushed stuck keys")
+            except (OSError, subprocess.CalledProcessError) as exc:
                 log.warning("ydotool type failed (%s)", exc)
                 return False
         finally:
