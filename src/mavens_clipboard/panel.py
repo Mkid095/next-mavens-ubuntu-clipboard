@@ -28,6 +28,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Optional
+from urllib.parse import unquote, urlparse
 
 import gi
 
@@ -341,6 +342,20 @@ dialog.mavens-prefs button:not(.suggested-action):hover {
 """
 
 
+def _uri_folder(uris) -> str:
+    """The folder copied files live in ('' when unknown)."""
+    if not uris:
+        return ""
+    try:
+        first = urlparse(uris[0])
+    except ValueError:
+        return ""
+    if first.scheme != "file":
+        return uris[0]
+    path = unquote(first.path).rstrip("/")
+    return path.rsplit("/", 1)[0] or "/"
+
+
 def _icon(*names: str) -> str:
     theme = Gtk.IconTheme.get_default()
     for name in names:
@@ -485,6 +500,8 @@ class ClipRow(Gtk.ListBoxRow):
     def _build_preview(self) -> Gtk.Widget:
         if self.item.kind is ContentKind.IMAGE:
             return self._build_image()
+        if self.item.kind is ContentKind.URI:
+            return self._build_uris()
         return self._build_text()
 
     def _build_image(self) -> Gtk.Image:
@@ -532,13 +549,44 @@ class ClipRow(Gtk.ListBoxRow):
         label.get_style_context().add_class("mtext")
         return label
 
+    def _build_uris(self) -> Gtk.Widget:
+        """Copied files/folders: an icon, the item names and the folder."""
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        icon = Gtk.Image.new_from_icon_name(
+            _icon("emblem-documents-symbolic", "folder-symbolic", "folder"),
+            Gtk.IconSize.DND)
+        icon.set_valign(Gtk.Align.CENTER)
+        box.pack_start(icon, False, False, 0)
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        label = Gtk.Label(label=self.item.preview)
+        label.set_halign(Gtk.Align.START)
+        label.set_ellipsize(Pango.EllipsizeMode.END)
+        label.set_max_width_chars(34)
+        label.set_xalign(0.0)
+        label.get_style_context().add_class("mtext")
+        column.pack_start(label, False, False, 0)
+        folder = _uri_folder(self.item.uris)
+        if folder:
+            sub = Gtk.Label(label=folder)
+            sub.set_halign(Gtk.Align.START)
+            sub.set_ellipsize(Pango.EllipsizeMode.START)
+            sub.set_max_width_chars(34)
+            sub.set_xalign(0.0)
+            sub.get_style_context().add_class("mmeta")
+            column.pack_start(sub, False, False, 0)
+        box.pack_start(column, True, True, 0)
+        return box
+
     def _build_meta(self) -> Gtk.Widget:
         kind = str(self.item.kind).split(".")[-1].lower()
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         row.set_valign(Gtk.Align.CENTER)
 
-        if kind != "text":
-            badge = Gtk.Label(label=kind)
+        badges = {"image": "image", "uri": "files"}
+        if kind == "text" and getattr(self.item, "html", None):
+            badges["text"] = "rich"
+        if kind in badges:
+            badge = Gtk.Label(label=badges[kind])
             badge.get_style_context().add_class("mbadge")
             if kind == "image":
                 badge.get_style_context().add_class("mbadge-image")
@@ -613,6 +661,8 @@ class PanelWindow(Gtk.ApplicationWindow):
     _SETTLING_MS = 600
     _POINTER_SAMPLE_MS = 120
     _DRAG_THRESHOLD_PX = 10
+    # let the unmap reach the compositor before the clip is activated
+    _ACTIVATE_DELAY_MS = 30
 
     def __init__(self, application, *, items: list, images: dict,
                  on_capture_now: Callable[[], None],
@@ -626,6 +676,7 @@ class PanelWindow(Gtk.ApplicationWindow):
                  update_settings: Callable,
                  get_items: Optional[Callable[[], list]] = None,
                  get_pin_state: Optional[Callable[[str], bool]] = None,
+                 focus=None,
                  **kwargs) -> None:
         super().__init__(application=application, title="Mavens Clipboard", **kwargs)
         self._on_capture_now = on_capture_now
@@ -639,6 +690,10 @@ class PanelWindow(Gtk.ApplicationWindow):
         self._on_activate_snippet = on_activate_snippet
         self._get_settings = get_settings
         self._update_settings = update_settings
+        # X11 focus bookkeeping (focus.WindowFocus): remembers where the
+        # user was before the panel opened and lets the daemon prove the
+        # panel no longer has focus before it injects the paste.
+        self._focus = focus
 
         current = get_settings()
         self.set_default_size(current.panel_width, current.panel_height)
@@ -803,11 +858,11 @@ class PanelWindow(Gtk.ApplicationWindow):
         self._empty_widget = self._empty
         self._history_box = history_box
 
-        self._emoji_page = SnippetPage(EMOJI, self._on_activate_snippet,
+        self._emoji_page = SnippetPage(EMOJI, self._activate_snippet,
                                        "memoji", max_per_line=8)
-        self._kaomoji_page = SnippetPage(KAOMOJI, self._on_activate_snippet,
+        self._kaomoji_page = SnippetPage(KAOMOJI, self._activate_snippet,
                                          "mkaomoji", max_per_line=2)
-        self._symbols_page = SnippetPage(SYMBOLS, self._on_activate_snippet,
+        self._symbols_page = SnippetPage(SYMBOLS, self._activate_snippet,
                                          "msymbol", max_per_line=7)
 
         for name, title, page in (
@@ -881,9 +936,22 @@ class PanelWindow(Gtk.ApplicationWindow):
         # moment later so focus has settled (this is the background-capture
         # path on compositors without data-control).
         self.connect("map", self._on_map)
+        if self._focus is not None:
+            self.connect("realize", self._on_realize)
         self._pending_capture = False
         if not hasattr(self, "_is_layer_surface"):
             self._connect_drag_to_move()
+
+    def _on_realize(self, *_args) -> None:
+        """Hand the focus tracker this window's X11 id, so a paste is
+        never injected while the panel itself still has keyboard focus."""
+        gdk_window = self.get_window()
+        if gdk_window is None or self._focus is None:
+            return
+        try:
+            self._focus.add_panel_window(gdk_window.get_xid())
+        except Exception:  # noqa: BLE001 — tracking is best-effort
+            log.debug("could not register the panel window", exc_info=True)
 
     def _on_map(self, *_args) -> None:
         if self._pending_capture:
@@ -1029,6 +1097,10 @@ class PanelWindow(Gtk.ApplicationWindow):
         self._apply_theme_class()
         self._opened_at = GLib.get_monotonic_time()
         self._start_pointer_watch()
+        # Where is the user coming from? Read it BEFORE we take focus:
+        # this is the window a paste has to go back to.
+        if self._focus is not None:
+            self._focus.remember_target()
         # Show the panel FIRST so Super+V feels instant; the clipboard
         # read is deferred (it can block the main thread waiting on a
         # slow selection owner). Reuses the map-handler's capture guard.
@@ -1095,14 +1167,31 @@ class PanelWindow(Gtk.ApplicationWindow):
     # -- callbacks ---------------------------------------------------------
 
     def _on_row_activated(self, _list, row) -> None:
+        # Hand keyboard focus back FIRST. The daemon then publishes the
+        # clip and only presses Ctrl+V once focus has demonstrably left
+        # our windows (see app.py).
         self.hide()
-        GLib.timeout_add(60, self._deferred_activate, row.item.id)
+        GLib.timeout_add(self._ACTIVATE_DELAY_MS, self._deferred_activate,
+                         row.item.id)
+
+    def _activate_snippet(self, text: str) -> None:
+        """A snippet is pasted into the app the user came from, exactly
+        like a clip — never into the panel that is still showing it."""
+        self.hide()
+        GLib.timeout_add(self._ACTIVATE_DELAY_MS, self._deferred_snippet, text)
 
     def _deferred_activate(self, clip_id: str) -> bool:
         try:
             self._on_activate_item(clip_id)
         except Exception:  # noqa: BLE001
             log.exception("failed to activate clip %s", clip_id)
+        return False
+
+    def _deferred_snippet(self, text: str) -> bool:
+        try:
+            self._on_activate_snippet(text)
+        except Exception:  # noqa: BLE001
+            log.exception("failed to activate snippet")
         return False
 
     def _on_prefs(self, _btn) -> None:

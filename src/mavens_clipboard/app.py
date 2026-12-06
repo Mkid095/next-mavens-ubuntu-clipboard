@@ -16,11 +16,20 @@ Capture model on this GNOME Wayland desktop (verified empirically):
 - the X11/XWayland selection is the only clipboard a *background* client
   can read; the daemon therefore runs its GTK stack on the x11 backend
   and polls the CLIPBOARD in-process every ~1.5 s (no focus, no spawns).
+  Mutter mirrors Wayland-native copies into it, so those are captured
+  too — as text, rich text, images or file lists, whichever they are.
 - screenshots are grabbed via the xdg-desktop-portal Screenshot portal
   (the compositor does the pixel work; no graphics dependency here).
-- write-back publishes to both the X11 CLIPBOARD (in-process) and the
-  Wayland clipboard (via the persistent mavens-clipwatch helper), so
-  any app on either protocol can paste the item.
+
+Paste model (verified the same way — see ``x11clip.py`` and ``paste.py``):
+- Mutter only lets the *keyboard-focused* Wayland client set the
+  clipboard, so no background helper can write the Wayland clipboard.
+  The daemon instead owns the X11 CLIPBOARD natively with every target
+  of the clip, and Mutter mirrors that ownership into the Wayland
+  clipboard: one owner serves Wayland-native apps and X11 apps alike.
+- Ctrl+V is injected only after the panel is hidden and keyboard focus
+  has demonstrably moved off our own windows, and the paste is confirmed
+  afterwards (``paste.PasteController``).
 """
 
 from __future__ import annotations
@@ -36,8 +45,8 @@ APP_ID = "dev.mavens.Clipboard"
 
 def _run_daemon(verbose: bool = False, show_panel: bool = False) -> int:
     # Force the X11/XWayland backend BEFORE any GTK import so the
-    # background poller and the in-process write-back both work on this
-    # Wayland session. The session still composites us through mutter.
+    # background poller works on this Wayland session. The session still
+    # composites us through mutter.
     os.environ["GDK_BACKEND"] = "x11"
 
     import gi
@@ -46,10 +55,10 @@ def _run_daemon(verbose: bool = False, show_panel: bool = False) -> int:
     from gi.repository import Gio, GLib, Gtk
 
     from .capture import ClipPoller
-    from .clipwatch import ClipWatch
+    from .focus import WindowFocus
     from .history import HistoryStore
     from .panel import PanelWindow
-    from .paste import ClipboardWriter, PasteInjector
+    from .paste import ClipboardWriter, PasteController, PasteInjector
     from .screenshot import Screenshot
     from .settings import SettingsStore
 
@@ -60,12 +69,9 @@ def _run_daemon(verbose: bool = False, show_panel: bool = False) -> int:
     history = HistoryStore(os.path.expanduser("~/.local/share/mavens-clipboard/history.db"))
 
     injector = PasteInjector(settings_store.load().auto_paste)
-    writer = ClipboardWriter(injector)
-
-    # Persistent Wayland helper — used only for Wayland-clipboard
-    # write-back; capture never depends on it.
-    cw = ClipWatch(_find_helper())
-    cw.start()
+    writer = ClipboardWriter()          # native X11 CLIPBOARD owner
+    focus = WindowFocus()               # "where is the user coming from?"
+    paster = PasteController(writer, injector, focus)
 
     shot = Screenshot(APP_ID)
 
@@ -81,16 +87,23 @@ def _run_daemon(verbose: bool = False, show_panel: bool = False) -> int:
 
     # -- capture callbacks (main thread) --------------------------------
 
-    def on_clip_change(text, image_png) -> None:
+    def on_clip_change(text, image_png, uris, html) -> None:
+        """A new value on the clipboard (background capture)."""
         s = settings_store.load()
-        if image_png and s.capture_images:
+        if uris:
+            # copied files/folders stay what they are — never path text
+            if history.add_uris(uris, s.max_items, s.max_item_bytes):
+                log.debug("captured %d file(s)", len(uris))
+        elif image_png and s.capture_images:
             if history.add_image(image_png, s.max_items, s.max_item_bytes):
                 log.debug("captured image (%d bytes)", len(image_png))
         elif text:
-            if history.add_text(text, s.max_items, s.max_item_bytes):
-                log.debug("captured text (%d chars)", len(text))
+            if history.add_text(text, s.max_items, s.max_item_bytes, html):
+                log.debug("captured text (%d chars%s)", len(text),
+                          ", rich" if html else "")
 
-    poller = ClipPoller(on_clip_change)
+    # Our own publish must never come back as a "new" copy.
+    poller = ClipPoller(on_clip_change, is_self_owned=writer.owns)
 
     def capture_now() -> None:
         """Panel just opened: grab whatever is currently on the clipboard."""
@@ -106,35 +119,28 @@ def _run_daemon(verbose: bool = False, show_panel: bool = False) -> int:
         if s.capture_images and history.add_image(png, s.max_items, s.max_item_bytes):
             log.info("captured screenshot (%d bytes)", len(png))
 
-    def on_activate_item(clip_id: str) -> None:
+    # -- activation (the paste pipeline) --------------------------------
+
+    def activate(clip_id: str) -> None:
+        """Publish a history item and paste it where the user came from.
+
+        ``clip_id`` may be an id prefix (the CLI and the D-Bus action
+        accept one). The panel has already hidden itself.
+        """
         item = history.get(clip_id)
         if item is None:
+            item = next((i for i in history.list() if i.id.startswith(clip_id)), None)
+        if item is None:
+            log.warning("no clip matches %r", clip_id[:12])
             return
-        if item.kind.value == "text":
-            ok = writer.write_text(item.text or "")
-            # also publish to the Wayland clipboard for wl-native apps
-            try:
-                cw.write_text(item.text or "")
-            except Exception:  # noqa: BLE001
-                pass
-        else:
-            # Image paste in two stages: publish the PNG on the X11
-            # CLIPBOARD (in-process, persistent owner) AND on the Wayland
-            # clipboard, then inject Ctrl+V a few ms later so the target
-            # app's fetch lands on our freshly owned selection instead of
-            # the previous owner.
-            ok = writer.publish_image(item.image_png or b"")
-            try:
-                cw.write_image(item.image_png or b"")
-            except Exception:  # noqa: BLE001
-                pass
-            GLib.timeout_add(150, lambda: writer.paste_now() or False)
-        history.touch(clip_id)
-        if not ok:
-            log.warning("write-back failed for %s", clip_id[:8])
+        if paster.paste(lambda: writer.publish(item), target=focus.target(),
+                        label=f"clip {item.id[:8]}"):
+            history.touch(item.id)
 
-    def on_activate_snippet(text: str) -> None:
-        writer.write_text(text)
+    def activate_text(text: str) -> None:
+        """Paste a snippet (emoji, kaomoji, symbol) like any other clip."""
+        paster.paste(lambda: writer.publish_text(text), target=focus.target(),
+                     label="snippet")
 
     def on_pin(clip_id: str) -> None:
         history.toggle_pin(clip_id)
@@ -162,18 +168,23 @@ def _run_daemon(verbose: bool = False, show_panel: bool = False) -> int:
             on_pin=on_pin,
             on_delete=on_delete,
             on_clear=on_clear,
-            on_activate_item=on_activate_item,
-            on_activate_snippet=on_activate_snippet,
+            on_activate_item=activate,
+            on_activate_snippet=activate_text,
             get_settings=get_settings,
             update_settings=update_settings,
             get_items=history.list,
             get_pin_state=history.get_pin_state,
+            focus=focus,
         )
 
     def do_startup(_app) -> None:
         app.hold()
         if not poller.start():
             log.warning("background capture disabled (no X11 display)")
+        if not writer.start():
+            log.warning("clipboard publish disabled (no X11 display)")
+        if not focus.start():
+            log.info("focus checks unavailable — pasting on a fixed delay")
         log.info("mavens-clipboard daemon started (%s)", APP_ID)
 
     def ensure_window() -> PanelWindow:
@@ -192,8 +203,10 @@ def _run_daemon(verbose: bool = False, show_panel: bool = False) -> int:
         capture_screenshot()
 
     def do_quit() -> None:
+        paster.cancel()
         poller.stop()
-        cw.stop()
+        focus.stop()
+        writer.stop()
         app.release()
         app.quit()
 
@@ -206,29 +219,25 @@ def _run_daemon(verbose: bool = False, show_panel: bool = False) -> int:
         action.connect("activate", lambda _a, _p, f=fn: f())
         app.add_action(action)
 
+    # `mavens-clipboard paste <id>`: the daemon owns the clipboard for the
+    # rest of the session and runs the same focus-checked paste as the panel.
+    paste_action = Gio.SimpleAction.new("paste", GLib.VariantType("s"))
+    paste_action.connect("activate", lambda _a, param: activate(param.unpack())
+                         if param is not None else None)
+    app.add_action(paste_action)
+
     app.register(None)
     if show_panel:
         ensure_window().present_panel()
     # keep the loop alive; the daemon is headless
     GLib.MainLoop().run()
-    cw.stop()
+    paster.cancel()
+    focus.stop()
+    writer.stop()
     return 0
 
 
-def _find_helper() -> str:
-    """Locate the clipwatch helper binary (Wayland write-back only)."""
-    import shutil
-
-    local = os.path.expanduser("~/.local/share/mavens-clipboard/clipwatch")
-    if os.path.exists(local):
-        return local
-    found = shutil.which("mavens-clipwatch")
-    if found:
-        return found
-    return "mavens-clipwatch"
-
-
-def _send_action(action: str) -> bool:
+def _send_action(action: str, parameter=None) -> bool:
     import gi
 
     gi.require_version("Gtk", "3.0")
@@ -243,7 +252,7 @@ def _send_action(action: str) -> bool:
         return False
     if not probe.get_is_remote():
         return False
-    probe.activate_action(action, None)
+    probe.activate_action(action, parameter)
     return True
 
 
@@ -263,9 +272,8 @@ def _cmd_list() -> int:
         print("(history is empty)")
         return 0
     for item in items:
-        kind = "img" if item.kind.value == "image" else "txt"
-        preview = (item.text or "").splitlines()[0][:50] if item.kind.value == "text" else "[image]"
-        print(f"{item.id[:8]} {kind:>3}  {preview}")
+        preview = "[image]" if item.kind.value == "image" else item.preview
+        print(f"{item.id[:8]} {item.kind.value:>3}  {preview[:50]}")
     return 0
 
 
@@ -279,28 +287,51 @@ def _cmd_clear() -> int:
 
 
 def _cmd_paste(prefix: str) -> int:
-    import os
-
     from .history import HistoryStore
-    from .paste import ClipboardWriter, PasteInjector
+
+    history = HistoryStore(os.path.expanduser("~/.local/share/mavens-clipboard/history.db"))
+    item = next((i for i in history.list() if i.id.startswith(prefix)), None)
+    if item is None:
+        print(f"no item matching {prefix!r}", file=sys.stderr)
+        return 1
+
+    import gi
+    from gi.repository import GLib
+
+    if _send_action("paste", GLib.Variant("s", item.id)):
+        print(f"pasting {item.id[:8]} (daemon)")
+        return 0
+    print("daemon not running; pasting from this process "
+          "(clipboard ownership ends with it)", file=sys.stderr)
+    return _paste_standalone(item)
+
+
+def _paste_standalone(item) -> int:
+    """Run the paste pipeline here, without the daemon."""
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import GLib
+
+    from .focus import WindowFocus
+    from .paste import ClipboardWriter, PasteController, PasteInjector
     from .settings import SettingsStore
 
-    os.environ["GDK_BACKEND"] = "x11"  # X11/XWayland selection, like the daemon
-    history = HistoryStore(os.path.expanduser("~/.local/share/mavens-clipboard/history.db"))
-    for item in history.list():
-        if item.id.startswith(prefix):
-            s = SettingsStore().load()
-            injector = PasteInjector(s.auto_paste)
-            writer = ClipboardWriter(injector)
-            if item.kind.value == "text":
-                ok = writer.write_text(item.text or "")
-            else:
-                ok = writer.publish_image(item.image_png or b"")
-                injector.inject_ctrl_v()
-            print(f"activated {item.id[:8]} pasted={ok}")
-            return 0
-    print(f"no item matching {prefix!r}", file=sys.stderr)
-    return 1
+    loop = GLib.MainLoop()
+    writer = ClipboardWriter()
+    focus = WindowFocus()
+    paster = PasteController(writer, PasteInjector(SettingsStore().load().auto_paste),
+                             focus, on_finish=lambda _outcome: loop.quit())
+    if not writer.start():
+        print("no X display: cannot put the clip on the clipboard", file=sys.stderr)
+        return 1
+    focus.start()
+    paster.paste(lambda: writer.publish(item), target=0, label=f"clip {item.id[:8]}")
+    GLib.timeout_add_seconds(5, lambda: (loop.quit(), False)[1])  # never hang a shell
+    loop.run()
+    focus.stop()
+    writer.stop()
+    print(f"activated {item.id[:8]} ({paster.last_outcome})")
+    return 0
 
 
 def _cmd_config(args: list) -> int:

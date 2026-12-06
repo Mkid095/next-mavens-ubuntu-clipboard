@@ -35,6 +35,7 @@ log = logging.getLogger(__name__)
 
 _TEXT_MIME = "text/plain;charset=utf-8"
 _IMAGE_MIME = "image/png"
+_URI_MIME = "text/uri-list"
 
 
 class ClipWatch:
@@ -211,13 +212,23 @@ class ClipWatch:
         payload = resp.split(" ", 2)[2].split(" ", 1)[0]
         return base64.b64decode(payload) or None
 
-    def write_text(self, text: str) -> bool:
+    def write_text(self, text: str, mime: str = _TEXT_MIME) -> bool:
         b64 = base64.b64encode(text.encode("utf-8")).decode()
-        return self._cmd(f"WRITE {_TEXT_MIME} {b64}") == "WRITEOK"
+        return self._cmd(f"WRITE {mime} {b64}") == "WRITEOK"
 
     def write_image(self, png: bytes, mime: str = _IMAGE_MIME) -> bool:
         b64 = base64.b64encode(png).decode()
         return self._cmd(f"WRITE {mime} {b64}") == "WRITEOK"
+
+    def write_uris(self, uris) -> bool:
+        """Offer copied files/folders natively on the Wayland clipboard
+        as ``text/uri-list`` — the form GTK/Qt file managers read back
+        as a file list, so they paste the files, not path text."""
+        uris = [str(u) for u in uris if u]
+        if not uris:
+            return False
+        blob = ("\r\n".join(uris) + "\r\n").encode("utf-8")  # RFC 2483
+        return self.write_image(blob, _URI_MIME)
 
 
 class _ResponseBox:

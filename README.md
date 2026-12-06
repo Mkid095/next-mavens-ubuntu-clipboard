@@ -11,9 +11,9 @@ Unlike the stock GNOME clipboard, Mavens Clipboard:
 - deduplicates re-copies (the same value bubbles to the top, never duplicated),
 - stores **images and full-screen screenshots** inline,
 - **pins** important items so they are never evicted,
-- **auto-pastes** the item you pick straight into the focused app (text is typed
-  character-by-character exactly like Windows `Ctrl+V`; images are injected via
-  `Ctrl+V`).
+- **auto-pastes** the item you pick straight into the focused app with a real
+  `Ctrl+V` — text, rich text, images, and copied files/folders all arrive in
+  their native formats, exactly as if the user had pressed the shortcut.
 
 The panel is summoned with **<kbd>Super</kbd>+<kbd>V</kbd>** and shows four tabs
 — *History*, *Emoji*, *Kaomoji*, *Symbols* — with search, pinning, and a live
@@ -49,11 +49,19 @@ that with three cooperating pieces:
    Every app's `Ctrl+C` lands there, no focus required, no spawned processes.
    (`src/mavens_clipboard/capture.py`)
 
-2. **Wayland write-back** — a small persistent C helper,
-   **`mavens-clipwatch`** (`c/mavens-clipwatch.c`), holds a single long-lived
-   Wayland connection so re-pasting publishes to *both* the X11 and Wayland
-   clipboards. It is respawned automatically if it dies.
-   (`src/mavens_clipboard/clipwatch.py`)
+2. **Native clipboard ownership** — re-pasting does not type anything. The
+   daemon owns the X11 `CLIPBOARD` selection itself (a small 1×1 window
+   answering `SelectionRequest` on the main loop) and offers every flavour the
+   item has: `UTF8_STRING`/`text/plain` for text, `text/html` for rich text,
+   `image/png` for images, and `text/uri-list` plus
+   `x-special/gnome-copied-files` for files and folders. GNOME's compositor
+   mirrors that offer to the focused Wayland app, so a Wayland-native app
+   receives the real data — files stay files, never path text.
+   (`src/mavens_clipboard/x11clip.py`)
+
+   > The old `mavens-clipwatch` helper is still built and installed, but the
+   > daemon no longer uses it: Mutter only lets the **keyboard-focused** client
+   > set the Wayland clipboard, so the helper's write was always cancelled.
 
 3. **Screenshot capture** — whole-screen shots are grabbed through the
    `xdg-desktop-portal` *Screenshot* portal (the compositor does the pixel
@@ -63,9 +71,13 @@ History is stored in a **SQLite** database with Windows semantics:
 dedup-by-content-hash, a cap on unpinned items, a per-item byte cap, and pinned
 entries that are never evicted. (`history.py`)
 
-Re-pasting uses **`ydotool`**: text is typed into the focused window
-character-by-character (which replaces a selection or inserts at the caret,
-just like Windows), and images are delivered with `Ctrl+V`.
+Re-pasting is a **genuine `Ctrl+V`**, exactly what the user would press: the
+panel hides first, the daemon publishes the item, waits until the compositor has
+announced the offer to the focused app (and until focus has settled on a real
+target window), then injects `Ctrl+V` with `ydotool` and verifies that the app
+actually read the data. If there is no valid target — the panel itself, a
+dialog of ours, a window that closed — the paste is skipped rather than sent
+somewhere unexpected. (`src/mavens_clipboard/paste.py`, `focus.py`)
 
 ---
 
@@ -79,8 +91,10 @@ just like Windows), and images are delivered with `Ctrl+V`.
 │   ├── panel.py            # GTK 3 flyout panel + preferences dialog
 │   ├── history.py          # SQLite store (dedup, pin, caps)
 │   ├── capture.py          # background X11 clipboard poller
-│   ├── clipwatch.py        # client for the persistent Wayland helper
-│   ├── paste.py            # ydotool-based paste injection
+│   ├── clipwatch.py        # client for the (now unused) Wayland helper
+│   ├── focus.py            # X11 focus bookkeeping: where the user came from
+│   ├── paste.py            # native clipboard owner + Ctrl+V paste pipeline
+│   ├── x11clip.py          # native multi-flavour X11 CLIPBOARD owner
 │   ├── screenshot.py       # Screenshot-portal capture
 │   ├── settings.py         # JSON settings store
 │   └── catalog.py          # emoji / kaomoji / symbol snippets
@@ -226,7 +240,7 @@ invocations poke the running single-instance daemon over D-Bus.
 max_items        int   # unpinned history cap        (default 50)
 max_item_bytes   int   # per-item size cap           (default 4 MiB)
 capture_images   bool  # record images/screenshots   (default True)
-auto_paste       bool  # type/inject on select       (default True)
+auto_paste       bool  # paste (Ctrl+V) on select    (default True)
 panel_width      int   # panel default width         (default 700)
 panel_height     int   # panel default height        (default 580)
 theme            str   # "light" | "dark"            (default "dark")
@@ -306,6 +320,45 @@ PY
 Rebuild the installed helper after editing the C source by re-running
 `scripts/install.sh` (or the `gcc` line above), then restart the service.
 
+### Tests
+
+```bash
+python3 -m pytest tests -q
+```
+
+71 tests cover the store (dedup, caps, pinning, the `html_content` migration),
+focus classification, and the paste state machine (including the regressions
+below). The tests marked `*_live` talk to the real X server and are skipped
+automatically when there is no display; they publish into the session's real
+clipboard, so run them when a momentary clipboard change is harmless.
+
+Two regressions are pinned by tests because both were invisible in normal use:
+
+- **Events left in Xlib's queue.** `XSync` and every other round trip pull
+  waiting events off the socket into Xlib's own queue, where a GLib I/O watch
+  never sees them. The compositor's first "give me your targets" arrived within
+  a millisecond of publishing and then sat unserved for 0.4–1.9 s, so the
+  paste landed in the app's *old* clipboard content. The owner now drains after
+  every X call.
+- **A trailing newline in the copied-files marker.** Nautilus takes both the
+  operation and the file list from `x-special/gnome-copied-files` and rejects
+  the entire clipboard if any line is empty, so pasting a file into a folder
+  silently did nothing.
+
+### Known limitations
+
+- Apps whose paste shortcut is not `Ctrl+V` (most terminals use
+  `Ctrl+Shift+V`) are not pasted into; the daemon deliberately does not
+  synthesise keystrokes other than the standard paste.
+- Verification is best-effort: the daemon logs whether the target app read the
+  data, but does not surface it in the panel.
+- If the window the user came from is an X11 client that never regains focus,
+  the paste is skipped rather than sent to whatever else has focus.
+- Without `XFixes` the daemon cannot tell when the compositor has announced the
+  offer, so it falls back to a short settle delay.
+- A `mavens-clipboard paste <id>` run from a shell owns the clipboard only for
+  the lifetime of that process; the daemon's own pastes are persistent.
+
 ---
 
 ## Troubleshooting
@@ -317,15 +370,14 @@ Rebuild the installed helper after editing the C source by re-running
 - **"background capture disabled (no X11 display)"** in the logs — the daemon
   could not open an X11/XWayland display. Make sure you logged into a GNOME
   session (not SSH-only).
-- **Auto-paste doesn't reach the target app** — ensure the `ydotool` daemon is
+- **Pasting doesn't reach the target app** — ensure the `ydotool` daemon is
   running (`sudo ydotoold`) and the service's `YDOTOOL_SOCKET` env matches
-  `/run/ydotool_socket`. Text that the active keyboard layout can't type falls
-  back to `Ctrl+V` automatically.
+  `/run/ydotool_socket`. The daemon logs the outcome of every paste
+  (`journalctl --user -u mavens-clipboard.service`): `pasted` means the app
+  read the data, `unverified` means the keystroke was sent but no read was
+  seen, and `aborted:*` means there was no valid target window to paste into.
 - **Screenshots fail / prompt for permission** — re-grant portal permission
   (the installer does this; also done at each daemon start).
-- **Helper keeps respawning** (`clipwatch helper died; respawning`) — check
-  `journalctl --user -u mavens-clipboard.service`; usually a Wayland-socket
-  hiccup and it self-recovers.
 
 ---
 
