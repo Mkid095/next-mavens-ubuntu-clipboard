@@ -104,11 +104,11 @@ window.mavens-panel headerbar, window.mavens-panel box.titlebar {
     background: transparent;
     border: 1px solid #ff6a00;
     color: #ff6a00;
-    border-radius: 999px;
-    padding: 2px 12px;
-    font-size: 0.8em;
+    border-radius: 6px;
+    padding: 0 8px;
+    font-size: 0.78em;
     font-weight: 600;
-    min-height: 26px;
+    min-height: 22px;
 }
 .mclear:hover {
     background: #ffefe2;
@@ -1049,7 +1049,9 @@ class PanelWindow(Gtk.ApplicationWindow):
         self._on_screenshot()
         GLib.timeout_add(200, lambda: self._refresh_history() or False)
 
-    def _clear_clicked(self) -> None:
+    def _clear_clicked(self, _btn=None) -> None:
+        # GTK passes the button to "clicked"; without the parameter the
+        # handler raised TypeError and the clear silently did nothing.
         self._on_clear()
         self._refresh_history()
 

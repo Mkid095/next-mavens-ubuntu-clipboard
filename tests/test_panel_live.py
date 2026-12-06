@@ -71,7 +71,7 @@ def panel():
         on_capture_now=lambda: None,
         on_pin=lambda _cid: None,
         on_delete=lambda _cid: None,
-        on_clear=lambda: None,
+        on_clear=lambda: calls.append("clear"),
         on_activate_item=lambda cid: calls.append(("item", cid)),
         on_activate_snippet=lambda text: calls.append(("snippet", text)),
         get_settings=Settings,
@@ -109,6 +109,23 @@ def test_a_snippet_is_pasted_not_typed_into_the_panel(panel):
     assert calls == ["hide"]                 # the panel gets out of the way first
     pump(0.3)
     assert len(calls) == 2 and calls[1][0] == "snippet"
+
+
+def test_the_clear_button_actually_clears(panel):
+    """Regression. "clicked" hands the button to the handler, so a zero-arg
+    _clear_clicked raised TypeError and the button did nothing at all."""
+    window, calls, _focus = panel
+    window._clear_btn.clicked()
+    assert calls == ["clear"]
+
+
+def test_the_clear_button_is_small_and_crisp(panel):
+    """The user asked for a smaller button without the pill radius."""
+    window, _calls, _focus = panel
+    sc = window._clear_btn.get_style_context()
+    natural, _minimum = window._clear_btn.get_preferred_size()
+    assert natural.height <= 24, natural.height
+    assert sc.get_property("border-radius", 0) == 6
 
 
 def test_return_key_on_a_selected_clip_takes_the_same_path(panel):
