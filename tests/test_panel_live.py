@@ -193,3 +193,85 @@ def walk(widget):
     if isinstance(widget, Gtk.Container):
         for child in widget.get_children():
             yield from walk(child)
+
+
+# -- preferences dialog ----------------------------------------------------
+
+
+@pytest.fixture
+def prefs():
+    """A real PreferencesDialog over a store of settings nothing else touches."""
+    from mavens_clipboard.panel import PreferencesDialog
+
+    saved = []
+    current = Settings()
+    dialog = PreferencesDialog(None, lambda: current, saved.append)
+    dialog.realize()
+    dialog.show_all()
+    yield dialog, saved
+    dialog.destroy()
+
+
+def test_the_theme_choice_previews_immediately(prefs):
+    """Picking a theme must show it at once, not only after Save."""
+    dialog, _saved = prefs
+    assert dialog.get_style_context().has_class("theme-dark") is True
+    dialog._theme_light.set_active(True)
+    assert dialog.get_style_context().has_class("theme-dark") is False
+    dialog._theme_dark.set_active(True)
+    assert dialog.get_style_context().has_class("theme-dark") is True
+
+
+def test_cancelling_keeps_the_saved_theme(prefs):
+    """The preview is only a preview: nothing is written until Save."""
+    dialog, saved = prefs
+    dialog._theme_light.set_active(True)
+    assert saved == []                       # nothing written until Save
+    assert dialog._build_settings().theme == "light"
+
+
+def test_saving_writes_every_setting(prefs):
+    """The panel size and the item cap used to be reachable only from the CLI."""
+    dialog, _saved = prefs
+    dialog._max_items.set_value(123)
+    dialog._item_bytes.set_value(7)
+    dialog._capture.set_active(False)
+    dialog._paste.set_active(False)
+    dialog._panel_w.set_value(820)
+    dialog._panel_h.set_value(610)
+    dialog._theme_light.set_active(True)
+    built = dialog._build_settings()
+    assert (built.max_items, built.max_item_bytes) == (123, 7 * (1 << 20))
+    assert (built.capture_images, built.auto_paste) == (False, False)
+    assert (built.panel_width, built.panel_height) == (820, 610)
+    assert built.theme == "light"
+
+
+def test_reset_restores_the_defaults_in_the_form(prefs):
+    dialog, _saved = prefs
+    dialog._max_items.set_value(9)
+    dialog._theme_light.set_active(True)
+    dialog._reset()
+    assert dialog._max_items.get_value_as_int() == 50
+    assert dialog._item_bytes.get_value_as_int() == 4
+    assert dialog._theme_dark.get_active() is True
+
+
+def test_every_row_has_a_description(prefs):
+    """A bare label per setting was the old dialog; each row explains itself."""
+    dialog, _saved = prefs
+    rows = []
+
+    def walk(widget):
+        if isinstance(widget, Gtk.Box) and widget.get_style_context().has_class("mpref-row"):
+            rows.append(widget)
+        if isinstance(widget, Gtk.Container):
+            for child in widget.get_children():
+                walk(child)
+
+    walk(dialog)
+    assert len(rows) == 6
+    for row in rows:
+        labels = [c for c in row.get_children()[0].get_children() if isinstance(c, Gtk.Label)]
+        assert len(labels) == 2, "each row needs a title and a description"
+        assert labels[1].get_text().strip()

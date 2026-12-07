@@ -303,41 +303,187 @@ dialog.mavens-prefs {
     color: #111114;
 }
 dialog.mavens-prefs headerbar {
-    background: #eeeef2;
+    background: #f9f9fb;
     color: #111114;
     border: none;
     box-shadow: none;
+    padding: 10px 14px;
 }
-dialog.mavens-prefs label { color: #111114; }
-dialog.mavens-prefs .mtitle { font-size: 1.05em; }
+dialog.mavens-prefs headerbar .mbrand-sq {
+    min-width: 34px; min-height: 34px;
+    font-size: 1.05em;
+    border-radius: 8px;
+}
+dialog.mavens-prefs .mpref-title {
+    font-size: 1.05em;
+    font-weight: 700;
+    color: #111114;
+}
+dialog.mavens-prefs .mpref-sub {
+    font-size: 0.8em;
+    color: #5f606a;
+}
+dialog.mavens-prefs .mpref-scroll { background: transparent; }
+dialog.mavens-prefs .mpref-sec {
+    font-size: 0.76em;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: #8f8880;
+    margin: 0 4px 4px 4px;
+}
+dialog.mavens-prefs .mpref-card {
+    background: #ffffff;
+    border: 1px solid #e2e2e7;
+    border-radius: 10px;
+}
+dialog.mavens-prefs .mpref-row { padding: 7px 12px; }
+dialog.mavens-prefs .mpref-row-title {
+    font-weight: 600;
+    color: #111114;
+}
+dialog.mavens-prefs .mpref-row-desc {
+    font-size: 0.82em;
+    color: #5f606a;
+}
+dialog.mavens-prefs .mpref-sep {
+    background: #ececf1;
+    min-height: 1px;
+    margin: 0;
+}
+dialog.mavens-prefs .mpref-size-x {
+    color: #8f8880;
+    padding: 0 2px;
+}
 dialog.mavens-prefs switch {
     background: #e2e2e7;
     border: none;
 }
-dialog.mavens-prefs switch:checked {
-    background: #ff6a00;
-}
+dialog.mavens-prefs switch:checked { background: #ff6a00; }
 dialog.mavens-prefs switch slider {
     background: #ffffff;
     border-radius: 999px;
 }
 dialog.mavens-prefs spinbutton {
-    background: #eeeef2;
+    background: #f2f2f5;
     color: #111114;
     border: 1px solid #e2e2e7;
-    border-radius: 8px;
+    border-radius: 7px;
+    padding: 2px 4px;
 }
 dialog.mavens-prefs spinbutton entry {
-    background: transparent; color: #111114; border: none;
+    background: transparent; color: #111114; border: none; padding: 0;
+}
+/* theme choice: two preview cards instead of radio buttons */
+dialog.mavens-prefs .mpref-theme {
+    background: transparent;
+    border: none;
+    padding: 0;
+    box-shadow: none;
+}
+dialog.mavens-prefs .mpref-theme-box {
+    background: #ffffff;
+    border: 1px solid #e2e2e7;
+    border-radius: 10px;
+    padding: 7px;
+}
+dialog.mavens-prefs .mpref-theme:checked .mpref-theme-box {
+    border: 2px solid #ff6a00;
+    padding: 6px;
+}
+dialog.mavens-prefs .mpref-theme-label {
+    font-size: 0.85em;
+    font-weight: 600;
+    color: #111114;
+}
+dialog.mavens-prefs .mpref-swatch {
+    background: #f9f9fb;
+    border: 1px solid #dcdce2;
+    border-radius: 6px;
+    padding: 5px;
+}
+dialog.mavens-prefs .mpref-swatch-bar {
+    background: #ff6a00;
+    border-radius: 3px;
+    min-height: 6px;
+}
+dialog.mavens-prefs .mpref-swatch-line {
+    background: #dcdce2;
+    border-radius: 3px;
+    min-height: 5px;
+}
+dialog.mavens-prefs .mpref-swatch.dark {
+    background: #17181b;
+    border-color: #0b0b0d;
+}
+dialog.mavens-prefs .mpref-swatch.dark .mpref-swatch-line { background: #3a3b40; }
+dialog.mavens-prefs .mpref-foot {
+    padding: 10px 14px;
+    border-top: 1px solid #ececf1;
+}
+dialog.mavens-prefs .mpref-reset {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    color: #5f606a;
+    font-size: 0.88em;
+    padding: 4px 8px;
+    border-radius: 7px;
+}
+dialog.mavens-prefs .mpref-reset:hover {
+    background: #ffefe2;
+    color: #ff6a00;
 }
 dialog.mavens-prefs button.suggested-action {
     background: #ff6a00;
     color: #ffffff;
     border: none;
     box-shadow: none;
+    border-radius: 8px;
+    padding: 0 16px;
+    min-height: 30px;
 }
 dialog.mavens-prefs button:not(.suggested-action):hover {
     background: #eeeef2;
+}
+/* dark palette, mirroring the panel */
+dialog.mavens-prefs.theme-dark {
+    background: #17181b;
+    color: #f2f2f4;
+}
+dialog.mavens-prefs.theme-dark headerbar {
+    background: #17181b;
+    color: #f2f2f4;
+}
+dialog.mavens-prefs.theme-dark .mpref-title { color: #f2f2f4; }
+dialog.mavens-prefs.theme-dark .mpref-sub { color: #a2a3ab; }
+dialog.mavens-prefs.theme-dark .mpref-sec { color: #8f8880; }
+dialog.mavens-prefs.theme-dark .mpref-card,
+dialog.mavens-prefs.theme-dark .mpref-theme-box {
+    background: #1f2023;
+    border-color: #2b2c31;
+}
+dialog.mavens-prefs.theme-dark .mpref-row-title { color: #f2f2f4; }
+dialog.mavens-prefs.theme-dark .mpref-row-desc { color: #a2a3ab; }
+dialog.mavens-prefs.theme-dark .mpref-sep {
+    background: #2b2c31;
+}
+dialog.mavens-prefs.theme-dark .mpref-foot { border-top-color: #2b2c31; }
+dialog.mavens-prefs.theme-dark .mpref-reset { color: #a2a3ab; }
+dialog.mavens-prefs.theme-dark .mpref-reset:hover {
+    background: #33210f;
+    color: #ff6a00;
+}
+dialog.mavens-prefs.theme-dark .mpref-theme-label { color: #f2f2f4; }
+dialog.mavens-prefs.theme-dark spinbutton {
+    background: #25262a;
+    color: #f2f2f4;
+    border-color: #2b2c31;
+}
+dialog.mavens-prefs.theme-dark spinbutton entry { color: #f2f2f4; }
+dialog.mavens-prefs.theme-dark switch { background: #3a3b40; }
+dialog.mavens-prefs.theme-dark switch:checked { background: #ff6a00; }
+dialog.mavens-prefs.theme-dark button:not(.suggested-action):hover {
+    background: #25262a;
 }
 """
 
@@ -1277,71 +1423,248 @@ class PanelWindow(Gtk.ApplicationWindow):
 
 
 class PreferencesDialog(Gtk.Dialog):
+    """The settings window.
+
+    Grouped cards with a description per setting, a theme *preview* that
+    applies as you click, and every stored setting reachable (the panel
+    size and the per-item cap used to be CLI-only).
+    """
+
     def __init__(self, parent, get_settings, update_settings) -> None:
-        super().__init__(title="Mavens Clipboard Preferences",
-                         transient_for=parent, modal=True)
+        super().__init__(title="Preferences", transient_for=parent,
+                         modal=True, use_header_bar=True)
         self.get_style_context().add_class("mavens-prefs")
         self._get_settings = get_settings
         self._update_settings = update_settings
-        current = get_settings()
+        self._current = get_settings()
 
+        self.set_default_size(580, 660)
         self.add_button("Cancel", Gtk.ResponseType.CANCEL)
         save_btn = self.add_button("Save", Gtk.ResponseType.OK)
         save_btn.get_style_context().add_class("suggested-action")
         self.set_default_response(Gtk.ResponseType.OK)
 
-        grid = Gtk.Grid(row_spacing=14, column_spacing=16)
-        grid.set_margin_top(18)
-        grid.set_margin_bottom(18)
-        grid.set_margin_start(18)
-        grid.set_margin_end(18)
+        header = self.get_header_bar()
+        header.set_show_close_button(True)
+        title_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        mark = Gtk.Label(label="M")
+        mark.get_style_context().add_class("mbrand-sq")
+        mark.set_width_chars(2)
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        titles.pack_start(Gtk.Label(label="Preferences",
+                                    halign=Gtk.Align.START), False, False, 0)
+        sub = Gtk.Label(label="Mavens Clipboard", halign=Gtk.Align.START)
+        sub.get_style_context().add_class("mpref-sub")
+        titles.pack_start(sub, False, False, 0)
+        title_box.pack_start(mark, False, False, 0)
+        title_box.pack_start(titles, True, True, 0)
+        header.set_custom_title(title_box)
 
-        self._max_items = Gtk.SpinButton.new_with_range(1, 1000, 1)
-        self._max_items.set_value(current.max_items)
-        self._max_items.set_width_chars(5)
-        self._max_items.set_hexpand(True)
-        self._attach(grid, 0, "History size (unpinned items)", self._max_items)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        body.set_margin_top(16)
+        body.set_margin_bottom(16)
+        body.set_margin_start(16)
+        body.set_margin_end(16)
 
-        self._capture_images = Gtk.Switch(halign=Gtk.Align.START)
-        self._capture_images.set_active(current.capture_images)
-        self._attach(grid, 1, "Capture images & screenshots",
-                     self._capture_images)
+        self._max_items = self._spin(current=self._current.max_items,
+                                     low=1, high=1000, step=1, chars=5)
+        self._item_bytes = self._size_spin(self._current.max_item_bytes)
+        body.pack_start(self._section("History", [
+            self._row("Items kept",
+                      "Oldest unpinned clips go first.",
+                      self._max_items),
+            self._row("Item size limit",
+                      "Larger clips are not stored.",
+                      self._item_bytes),
+        ]), False, False, 0)
 
-        self._auto_paste = Gtk.Switch(halign=Gtk.Align.START)
-        self._auto_paste.set_active(current.auto_paste)
-        self._attach(grid, 2, "Paste automatically on select", self._auto_paste)
+        self._capture = self._switch(self._current.capture_images)
+        body.pack_start(self._section("Capture", [
+            self._row("Remember images",
+                      "Keep copied images and screenshots.",
+                      self._capture),
+        ]), False, False, 0)
 
-        theme_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
-        self._theme_dark = Gtk.RadioButton.new_with_label(None, "Dark")
-        self._theme_light = Gtk.RadioButton.new_with_label_from_widget(
-            self._theme_dark, "Light")
-        if current.theme == "light":
-            self._theme_light.set_active(True)
-        else:
-            self._theme_dark.set_active(True)
-        theme_box.pack_start(self._theme_dark, False, False, 0)
-        theme_box.pack_start(self._theme_light, False, False, 0)
-        self._attach(grid, 3, "Panel theme", theme_box)
+        self._paste = self._switch(self._current.auto_paste)
+        body.pack_start(self._section("Paste", [
+            self._row("Paste on select",
+                      "Send Ctrl+V to the app you used.",
+                      self._paste),
+        ]), False, False, 0)
 
-        self.get_content_area().add(grid)
-        grid.show_all()
+        body.pack_start(self._section("Appearance", [
+            self._row("Theme", "Applies to the panel and this window.",
+                      self._theme_chooser(self._current.theme)),
+            self._row("Panel size", "Width by height, in pixels.",
+                      self._panel_size(self._current.panel_width,
+                                       self._current.panel_height)),
+        ]), False, False, 0)
+
+        # No ScrolledWindow: its minimum height would be the whole content,
+        # which pushes the footer below the window. The content fits.
+        self.get_content_area().pack_start(body, True, True, 0)
+
+        foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        foot.get_style_context().add_class("mpref-foot")
+        reset = Gtk.Button(label="Reset to defaults")
+        reset.get_style_context().add_class("mpref-reset")
+        reset.connect("clicked", lambda _b: self._reset())
+        foot.pack_start(reset, False, False, 0)
+        self.get_content_area().pack_end(foot, False, False, 0)
+
+        self._apply_theme(self._current.theme)
+        self.show_all()
+
+    # -- building blocks ---------------------------------------------------
 
     @staticmethod
-    def _attach(grid, row, text, widget) -> None:
-        label = Gtk.Label(label=text, halign=Gtk.Align.START, hexpand=True)
-        grid.attach(label, 0, row, 1, 1)
-        grid.attach(widget, 1, row, 1, 1)
+    def _section(title: str, rows) -> Gtk.Box:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        label = Gtk.Label(label=title.upper(), halign=Gtk.Align.START)
+        label.get_style_context().add_class("mpref-sec")
+        box.pack_start(label, False, False, 0)
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        card.get_style_context().add_class("mpref-card")
+        for index, row in enumerate(rows):
+            if index:
+                sep = Gtk.Box()
+                sep.get_style_context().add_class("mpref-sep")
+                card.pack_start(sep, False, False, 0)
+            card.pack_start(row, False, False, 0)
+        box.pack_start(card, False, False, 0)
+        return box
+
+    @staticmethod
+    def _row(title: str, description: str, control) -> Gtk.Box:
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        row.get_style_context().add_class("mpref-row")
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        heading = Gtk.Label(label=title, halign=Gtk.Align.START)
+        heading.get_style_context().add_class("mpref-row-title")
+        text.pack_start(heading, False, False, 0)
+        desc = Gtk.Label(label=description, halign=Gtk.Align.START,
+                         wrap=True, max_width_chars=34)
+        # Without a width request GTK computes a wrapped label's *minimum*
+        # height at the width of its longest word, which makes the whole
+        # dialog grow and pushes the footer off screen.
+        desc.set_size_request(214, -1)
+        desc.get_style_context().add_class("mpref-row-desc")
+        text.pack_start(desc, False, False, 0)
+        row.pack_start(text, True, True, 0)
+        control.set_valign(Gtk.Align.CENTER)
+        row.pack_end(control, False, False, 0)
+        return row
+
+    @staticmethod
+    def _spin(*, current, low, high, step, chars: int) -> Gtk.SpinButton:
+        spin = Gtk.SpinButton.new_with_range(low, high, step)
+        spin.set_value(current)
+        spin.set_width_chars(chars)
+        return spin
+
+    def _size_spin(self, max_item_bytes: int) -> Gtk.SpinButton:
+        """The stored value is bytes; the setting is offered in whole MB."""
+        spin = self._spin(current=max(1, max_item_bytes // (1 << 20)),
+                          low=1, high=64, step=1, chars=4)
+        return spin
+
+    def _switch(self, active: bool) -> Gtk.Switch:
+        switch = Gtk.Switch(halign=Gtk.Align.START)
+        switch.set_active(active)
+        return switch
+
+    def _theme_chooser(self, theme: str) -> Gtk.Box:
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self._theme_dark = Gtk.RadioButton.new(None)
+        self._theme_light = Gtk.RadioButton.new_from_widget(self._theme_dark)
+        for button, name, dark in ((self._theme_light, "Light", False),
+                                   (self._theme_dark, "Dark", True)):
+            button.set_mode(False)                 # the card is the indicator
+            button.set_active((theme == "dark") == dark)
+            button.get_style_context().add_class("mpref-theme")
+            inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            inner.get_style_context().add_class("mpref-theme-box")
+            swatch = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            swatch.get_style_context().add_class("mpref-swatch")
+            swatch.set_size_request(40, 28)
+            if dark:
+                swatch.get_style_context().add_class("dark")
+            bar = Gtk.Box()
+            bar.get_style_context().add_class("mpref-swatch-bar")
+            swatch.pack_start(bar, False, False, 0)
+            line = Gtk.Box()
+            line.get_style_context().add_class("mpref-swatch-line")
+            swatch.pack_start(line, False, False, 0)
+            inner.pack_start(swatch, False, False, 0)
+            label = Gtk.Label(label=name)
+            label.get_style_context().add_class("mpref-theme-label")
+            label.set_valign(Gtk.Align.CENTER)
+            inner.pack_start(label, False, False, 0)
+            button.add(inner)
+            button.connect("toggled", self._theme_toggled)
+            box.pack_start(button, False, False, 0)
+        return box
+
+    def _panel_size(self, width: int, height: int) -> Gtk.Box:
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._panel_w = self._spin(current=width, low=250, high=1600,
+                                   step=10, chars=3)
+        self._panel_h = self._spin(current=height, low=250, high=1200,
+                                   step=10, chars=3)
+        cross = Gtk.Label(label="×")
+        cross.get_style_context().add_class("mpref-size-x")
+        box.pack_start(self._panel_w, False, False, 0)
+        box.pack_start(cross, False, False, 0)
+        box.pack_start(self._panel_h, False, False, 0)
+        return box
+
+    # -- behaviour ---------------------------------------------------------
+
+    def _theme_toggled(self, _button) -> None:
+        # Preview immediately; Cancel simply leaves the saved value alone.
+        self._apply_theme("dark" if self._theme_dark.get_active() else "light")
+
+    def _apply_theme(self, theme: str) -> None:
+        ctx = self.get_style_context()
+        if theme == "dark":
+            ctx.add_class("theme-dark")
+        else:
+            ctx.remove_class("theme-dark")
+
+    def _reset(self) -> None:
+        """Put the defaults back into the form; nothing is saved until Save."""
+        import dataclasses
+
+        defaults = dataclasses.replace(self._current, max_items=50,
+                                       max_item_bytes=4 * 1024 * 1024,
+                                       capture_images=True, auto_paste=True,
+                                       panel_width=700, panel_height=580,
+                                       theme="dark")
+        self._max_items.set_value(defaults.max_items)
+        self._item_bytes.set_value(defaults.max_item_bytes // (1 << 20))
+        self._capture.set_active(defaults.capture_images)
+        self._paste.set_active(defaults.auto_paste)
+        self._panel_w.set_value(defaults.panel_width)
+        self._panel_h.set_value(defaults.panel_height)
+        (self._theme_dark if defaults.theme == "dark"
+         else self._theme_light).set_active(True)
+
+    def _build_settings(self):
+        """The settings as the form currently stands (nothing is saved)."""
+        import dataclasses
+
+        return dataclasses.replace(
+            self._current,
+            max_items=int(self._max_items.get_value()),
+            max_item_bytes=int(self._item_bytes.get_value()) * (1 << 20),
+            capture_images=self._capture.get_active(),
+            auto_paste=self._paste.get_active(),
+            panel_width=int(self._panel_w.get_value()),
+            panel_height=int(self._panel_h.get_value()),
+            theme="dark" if self._theme_dark.get_active() else "light",
+        )
 
     def run_and_apply(self) -> None:
         if self.run() == Gtk.ResponseType.OK:
-            import dataclasses
-            current = self._get_settings()
-            updated = dataclasses.replace(
-                current,
-                max_items=int(self._max_items.get_value()),
-                capture_images=self._capture_images.get_active(),
-                auto_paste=self._auto_paste.get_active(),
-                theme="light" if self._theme_light.get_active() else "dark",
-            )
-            self._update_settings(updated)
+            self._update_settings(self._build_settings())
         self.destroy()

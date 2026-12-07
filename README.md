@@ -205,14 +205,21 @@ show / hide the panel.
 
 ### Preferences
 
-The ⚙ gear opens the settings dialog, where you can tune:
+The ⚙ gear opens the settings dialog: grouped cards, each setting with a
+one-line explanation, and every stored setting reachable.
 
-- **History size** — max number of unpinned items kept.
-- **Capture images & screenshots** — whether image clips and screenshots are
-  recorded.
-- **Paste automatically on select** — whether picking an item types/injects it
-  (Windows-style) or just copies it to the clipboard.
-- **Panel theme** — Light or Dark (the panel ships both palettes).
+| Group | Setting | What it does |
+|---|---|---|
+| History | **Items kept** | unpinned clips are dropped oldest-first past this count |
+| History | **Item size limit** | clips larger than this are not stored |
+| Capture | **Remember images** | keep copied images and screenshots |
+| Paste | **Paste on select** | send a real `Ctrl+V` to the app you picked from |
+| Appearance | **Theme** | Light or Dark, previewed the moment you click |
+| Appearance | **Panel size** | width × height in pixels |
+
+**Reset to defaults** puts the defaults back into the form; nothing is written
+until **Save**, so **Cancel** (or <kbd>Esc</kbd>) leaves the saved settings
+alone. The dialog follows the chosen theme, dark included.
 
 ---
 
