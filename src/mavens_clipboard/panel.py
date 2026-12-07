@@ -1474,7 +1474,7 @@ class PreferencesDialog(Gtk.Dialog):
                       "Oldest unpinned clips go first.",
                       self._max_items),
             self._row("Item size limit",
-                      "Larger clips are not stored.",
+                      "Counted in MB — clips larger than this are not stored.",
                       item_bytes_box),
         ]), False, False, 0)
 
