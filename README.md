@@ -280,6 +280,33 @@ on purpose: the Screenshot portal rejects non-interactive calls from daemons
 that are not in a graphical session. The service file is installed to
 `~/.config/systemd/user/mavens-clipboard.service`.
 
+### What survives a reboot
+
+| State | Where | Restored how |
+|---|---|---|
+| Copied items | `~/.local/share/mavens-clipboard/history.db` | opened on daemon start |
+| Settings | `~/.config/mavens-clipboard/settings.json` | read on daemon start |
+| Auto-start at login | `graphical-session.target` symlink | `systemctl --user enable` (the installer does it) |
+| <kbd>Super</kbd>+<kbd>V</kbd> keybinding | gsettings custom-keybinding | the installer writes it once |
+| `ydotool` daemon (paste injection) | `ydotool.service` (system) | enabled by the installer |
+
+Nothing about the *live* clipboard is persisted (that belongs to the X
+selection server and dies with the display) — what you *copied* is, because
+it was captured into the history while the daemon was running.
+
+Because the service starts from `graphical-session.target`, it can beat
+mutter on boot: the X display may not exist yet when the daemon's first
+attempt to open it runs. The daemon therefore retries capture / publish /
+focus every 5 s until they come up, so a slow XWayland never leaves it
+half-disabled for the whole session.
+
+Check after a reboot:
+
+```bash
+systemctl --user is-active mavens-clipboard.service
+journalctl --user -u mavens-clipboard.service | grep -E "ready|waiting for the X display"
+```
+
 ---
 
 ## Data locations

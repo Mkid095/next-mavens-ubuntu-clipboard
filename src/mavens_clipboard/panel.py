@@ -1468,14 +1468,14 @@ class PreferencesDialog(Gtk.Dialog):
 
         self._max_items = self._spin(current=self._current.max_items,
                                      low=1, high=1000, step=1, chars=5)
-        self._item_bytes = self._size_spin(self._current.max_item_bytes)
+        item_bytes_box = self._size_spin(self._current.max_item_bytes)
         body.pack_start(self._section("History", [
             self._row("Items kept",
                       "Oldest unpinned clips go first.",
                       self._max_items),
             self._row("Item size limit",
                       "Larger clips are not stored.",
-                      self._item_bytes),
+                      item_bytes_box),
         ]), False, False, 0)
 
         self._capture = self._switch(self._current.capture_images)
@@ -1562,11 +1562,19 @@ class PreferencesDialog(Gtk.Dialog):
         spin.set_width_chars(chars)
         return spin
 
-    def _size_spin(self, max_item_bytes: int) -> Gtk.SpinButton:
-        """The stored value is bytes; the setting is offered in whole MB."""
+    def _size_spin(self, max_item_bytes: int) -> Gtk.Box:
+        """The stored value is bytes; the setting is offered and shown in
+        whole MB, with the unit named on the row so there is no guessing."""
         spin = self._spin(current=max(1, max_item_bytes // (1 << 20)),
                           low=1, high=64, step=1, chars=4)
-        return spin
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        box.pack_start(spin, False, False, 0)
+        unit = Gtk.Label(label="MB")
+        unit.get_style_context().add_class("mpref-size-x")
+        unit.set_valign(Gtk.Align.CENTER)
+        box.pack_start(unit, False, False, 0)
+        self._item_bytes = spin
+        return box
 
     def _switch(self, active: bool) -> Gtk.Switch:
         switch = Gtk.Switch(halign=Gtk.Align.START)

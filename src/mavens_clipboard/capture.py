@@ -106,6 +106,12 @@ class ClipPoller:
         with self._lock:
             if self._clip is not None:
                 return True
+            # A GTK OffscreenWindow only works once X is up; at the very
+            # first boot the display may still be missing, so fail honestly
+            # rather than arm a poller that reads nothing.
+            if Gdk.Display.get_default() is None:
+                log.info("clipboard poller not started: no X display yet")
+                return False
             off = Gtk.OffscreenWindow()
             off.show_all()  # "mapped" enough for the selection protocol
             self._offscreen = off

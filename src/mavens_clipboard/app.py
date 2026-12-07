@@ -179,13 +179,43 @@ def _run_daemon(verbose: bool = False, show_panel: bool = False) -> int:
 
     def do_startup(_app) -> None:
         app.hold()
-        if not poller.start():
-            log.warning("background capture disabled (no X11 display)")
-        if not writer.start():
-            log.warning("clipboard publish disabled (no X11 display)")
-        if not focus.start():
-            log.info("focus checks unavailable — pasting on a fixed delay")
         log.info("mavens-clipboard daemon started (%s)", APP_ID)
+        _try_background()
+
+    def _try_background() -> None:
+        """Arm capture / publish / focus, retrying until the X11 side is up.
+
+        The user service starts from ``graphical-session.target``, which can
+        reach it *before* mutter has brought XWayland up. The first boot is
+        the window where the display is still missing; without a retry the
+        daemon would stay half-disabled for the whole session — no capture,
+        no native paste. Everything the user copied is already on disk
+        (history.db); this just re-arms the live side. Each start() is
+        idempotent, so every 5 s we start only what hasn't come up yet.
+        """
+        starters = (
+            ("background capture", poller.start),
+            ("clipboard publish", writer.start),
+            ("focus checks", focus.start),
+        )
+        missing = [name for name, start in starters if not start()]
+        for name in missing:
+            log.warning("%s unavailable at boot (no X display yet) — "
+                        "will retry every 5 s", name)
+        if not missing:
+            return
+
+        def retry() -> bool:
+            missing = [name for name, start in starters if not start()]
+            if not missing:
+                log.info("X display is up: %s now armed",
+                         ", ".join(n for n, _ in starters))
+                return False  # all up: stop the timer
+            log.info("waiting for the X display to come up (still missing: %s)",
+                     ", ".join(missing))
+            return True
+
+        GLib.timeout_add(5000, retry)
 
     def ensure_window() -> PanelWindow:
         nonlocal window
